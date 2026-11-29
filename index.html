@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lattice</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #020108; color: #dfe8ff; }
+    body { font-family: 'JetBrains Mono', ui-monospace, monospace; user-select: none; }
+    body.in-play canvas { cursor: crosshair; }
+    canvas { display: block; width: 100%; height: 100%; }
+    button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+    .hud { position: fixed; inset: 0; pointer-events: none; }
+    .bar { position: absolute; top: 18px; left: 24px; right: 24px; display: flex; justify-content: space-between; align-items: flex-start;
+           text-shadow: 0 0 8px rgba(120,160,255,.7); opacity: 0; transition: opacity .4s; }
+    body.in-play .bar { opacity: 1; }
+    .score { font-family: 'Orbitron', sans-serif; font-weight: 800; font-size: 30px; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+    .mult { font-family: 'Orbitron', sans-serif; font-size: 18px; color: #6fffd2; text-shadow: 0 0 10px rgba(80,255,200,.8); }
+    .weapon { margin-top: 10px; width: 150px; opacity: 0; transition: opacity .25s; }
+    .weapon.show { opacity: 1; }
+    .weapon-name { font-family: 'Orbitron', sans-serif; font-size: 13px; letter-spacing: .25em; text-shadow: 0 0 10px currentColor; }
+    .weapon-track { margin-top: 5px; height: 3px; background: rgba(255,255,255,.12); }
+    .weapon-bar { height: 100%; transform-origin: left; box-shadow: 0 0 8px currentColor; }
+    .center { text-align: center; }
+    .mode-tag { font-family: 'Orbitron', sans-serif; font-size: 11px; letter-spacing: .45em; opacity: .55; margin-right: -.45em; }
+    .timer { font-family: 'Orbitron', sans-serif; font-size: 20px; margin-top: 4px; letter-spacing: .08em; max-width: 40vw;
+             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .right { text-align: right; font-size: 18px; line-height: 1.5; }
+    .lives { color: #e9f4ff; letter-spacing: .25em; }
+    .bombs { color: #8fb4ff; letter-spacing: .25em; min-height: 1em; }
+    .best { font-size: 12px; opacity: .55; letter-spacing: .1em; }
+
+    .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.08); opacity: 0; transition: opacity .4s; }
+    .progress.show { opacity: 1; }
+    .progress-fill { height: 100%; transform-origin: left; background: linear-gradient(90deg, #ff2f9a, #6a8cff, #3cf0d0); box-shadow: 0 0 10px #8a6cff; }
+
+    .screen { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+              gap: 14px; opacity: 0; transition: opacity .5s; text-align: center; padding: 16px; visibility: hidden; }
+    .screen.show { opacity: 1; visibility: visible; }
+    #title, #over, #paused, #loading { background: radial-gradient(ellipse at center, rgba(2,1,8,.85) 0%, rgba(2,1,8,.6) 45%, rgba(2,1,8,0) 85%); }
+    .logo { font-family: 'Orbitron', sans-serif; font-weight: 800; font-size: clamp(44px, 10vw, 112px); letter-spacing: .18em;
+            color: #fff; text-shadow: 0 0 18px #7aa8ff, 0 0 48px #5b3cff, 0 0 90px #ff2f9a; margin-right: -.18em; }
+    .tag { font-size: 13px; letter-spacing: .5em; opacity: .7; margin-right: -.5em; }
+
+    .modes { margin-top: 22px; display: flex; flex-direction: column; gap: 6px; width: min(520px, 100%); }
+    .mode { pointer-events: auto; display: flex; align-items: baseline; gap: 18px; padding: 10px 18px; text-align: left;
+            border: 1px solid transparent; transition: background .15s, border-color .15s; }
+    .mode .mname { font-family: 'Orbitron', sans-serif; font-weight: 800; font-size: 18px; letter-spacing: .22em; min-width: 150px; opacity: .55; }
+    .mode .mdesc { font-size: 12px; opacity: .45; }
+    .mode.sel { background: linear-gradient(90deg, rgba(110,120,255,.22), rgba(110,120,255,0)); border-left-color: #8fb4ff; }
+    .mode.sel .mname { opacity: 1; text-shadow: 0 0 12px #7aa8ff; }
+    .mode.sel .mdesc { opacity: .85; }
+    .track-row { display: flex; gap: 14px; align-items: center; font-size: 12px; opacity: 0; transition: opacity .2s; min-height: 30px; }
+    .track-row.show { opacity: 1; }
+    .track-row.show button { pointer-events: auto; }
+    .track-name { color: #9fd0ff; }
+    .track-row button { font-family: 'Orbitron', sans-serif; font-size: 11px; letter-spacing: .2em; padding: 6px 12px; border: 1px solid rgba(160,190,255,.5); }
+    .track-row button:hover { background: rgba(140,170,255,.2); }
+    .hint { opacity: .5; }
+    .keys { margin-top: 14px; font-size: 12px; line-height: 1.9; opacity: .6; }
+    .keys b { color: #9fd0ff; font-weight: 600; }
+    .cta { font-family: 'Orbitron', sans-serif; font-size: 14px; letter-spacing: .3em; animation: blink 1.2s infinite; }
+    @keyframes blink { 50% { opacity: .25; } }
+    .big { font-family: 'Orbitron', sans-serif; font-weight: 800; font-size: clamp(36px, 7vw, 76px); letter-spacing: .1em;
+           text-shadow: 0 0 20px #ff4fa0, 0 0 50px #ff2f6a; }
+    .over-score { font-family: 'Orbitron', sans-serif; font-size: 36px; text-shadow: 0 0 12px #7aa8ff; }
+    .loading-track { width: min(360px, 80vw); height: 3px; background: rgba(255,255,255,.12); }
+    .loading-bar { height: 100%; transform-origin: left; background: #8fb4ff; box-shadow: 0 0 10px #8fb4ff; transition: transform .1s; }
+
+    .banner { position: absolute; top: 22%; left: 0; right: 0; text-align: center; opacity: 0; }
+    .banner.show { animation: banner 2.2s ease-out forwards; }
+    .banner-main { font-family: 'Orbitron', sans-serif; font-weight: 800; font-size: clamp(28px, 5vw, 52px); letter-spacing: .35em;
+                   margin-right: -.35em; text-shadow: 0 0 16px #ff9a3c, 0 0 40px #ff3c6e; }
+    .banner-sub { font-size: 13px; letter-spacing: .4em; opacity: .7; margin-top: 6px; }
+    @keyframes banner { 0% { opacity: 0; transform: scale(1.4); filter: blur(6px); } 12% { opacity: 1; transform: scale(1); filter: blur(0); }
+                        75% { opacity: 1; } 100% { opacity: 0; transform: scale(.96); } }
+
+    body.dragging .hud::after { content: 'DROP AUDIO TO BUILD A LEVEL'; position: absolute; inset: 24px; border: 2px dashed #8fb4ff;
+      display: flex; align-items: center; justify-content: center; font-family: 'Orbitron', sans-serif; letter-spacing: .3em;
+      background: rgba(10,12,40,.6); }
+    #nogpu { background: #020108; }
+    #nogpu.show { pointer-events: auto; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div class="hud">
+    <div class="bar">
+      <div>
+        <div class="score" id="score">0</div>
+        <div class="mult" id="mult">×1</div>
+        <div class="weapon" id="weapon">
+          <div class="weapon-name" id="weapon-name"></div>
+          <div class="weapon-track"><div class="weapon-bar" id="weapon-bar"></div></div>
+        </div>
+      </div>
+      <div class="center">
+        <div class="mode-tag" id="mode-tag"></div>
+        <div class="timer" id="timer"></div>
+      </div>
+      <div class="right">
+        <div class="lives" id="lives"></div>
+        <div class="bombs" id="bombs"></div>
+        <div class="best" id="best"></div>
+      </div>
+    </div>
+    <div class="progress" id="progress"><div class="progress-fill" id="progress-fill"></div></div>
+
+    <div class="banner" id="banner"><div class="banner-main" id="banner-main"></div><div class="banner-sub" id="banner-sub"></div></div>
+
+    <div class="screen show" id="title">
+      <div class="logo">LATTICE</div>
+      <div class="tag">a twin-stick shooter on a living grid</div>
+      <div class="modes" id="modes"></div>
+      <div class="track-row" id="track-row">
+        <span>track: <span class="track-name" id="track-name">demo · procedural 128 bpm</span></span>
+        <button id="load-track">LOAD AUDIO</button>
+        <span class="hint">or drag a file anywhere</span>
+      </div>
+      <div class="keys">
+        <b>WASD</b> move · <b>mouse</b> aim + hold to fire · or <b>arrows / IJKL</b> to fire<br />
+        <b>space / right-click</b> bomb · <b>P</b> pause · <b>M</b> mute · gamepad supported<br />
+        <b>W/S</b> or <b>↑/↓</b> to choose · <b>enter</b> or click to start
+      </div>
+    </div>
+
+    <div class="screen" id="over">
+      <div class="big" id="over-title">LATTICE BROKEN</div>
+      <div class="over-score" id="over-score">0</div>
+      <div class="best" id="over-best"></div>
+      <div class="cta">CLICK TO GO AGAIN · ESC FOR MENU</div>
+    </div>
+
+    <div class="screen" id="paused"><div class="big" style="text-shadow:0 0 20px #7aa8ff">PAUSED</div><div class="tag">P to resume · Q to quit</div></div>
+
+    <div class="screen" id="loading">
+      <div class="tag" id="loading-text">ANALYSING</div>
+      <div class="loading-track"><div class="loading-bar" id="loading-bar"></div></div>
+    </div>
+
+    <div class="screen" id="nogpu">
+      <div class="big">NO WEBGPU</div>
+      <div class="tag">needs chrome or edge with webgpu enabled</div>
+    </div>
+  </div>
+  <input type="file" id="file" accept="audio/*" hidden />
+  <script type="module" src="src/main.ts"></script>
+</body>
+</html>
