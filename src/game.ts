@@ -1,3 +1,4 @@
+import { loadNumber, saveNumber } from 'ygg-engine/settings';
 import { AW, AH, MAX_BULLETS, MAX_ENEMIES, MAX_INSTANCES, clamp, rand } from './config.js';
 import { Grid } from './grid.js';
 import { Particles } from './particles.js';
@@ -178,7 +179,7 @@ export class Game {
   begin(mode: ModeId, track: Track | null = null) {
     this.mode = mode;
     this.track = track;
-    try { this.best = Number(localStorage.getItem(this.bestKey())) || 0; } catch { this.best = 0; }
+    this.best = loadNumber(this.bestKey());
     this.state = 'play';
     this.paused = false;
     this.score = 0; this.mult = 1;
@@ -250,7 +251,7 @@ export class Game {
     const isBest = this.score > this.best;
     if (isBest) {
       this.best = this.score;
-      try { localStorage.setItem(this.bestKey(), String(this.best)); } catch { /* ignore */ }
+      saveNumber(this.bestKey(), this.best);
     }
     this.events.gameOver(title, this.score, this.best, isBest);
   }

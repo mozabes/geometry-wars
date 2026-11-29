@@ -1,4 +1,6 @@
-import { initWebGPU, createLoop } from 'ygg-engine';
+import { fitCanvas, initWebGPU, watchDevice } from 'ygg-engine/gpu';
+import { exposeDebug } from 'ygg-engine/headless';
+import { createLoop } from 'ygg-engine/loop';
 import { Game } from './game.js';
 import { Controls } from './input.js';
 import { Hud } from './hud.js';
@@ -8,13 +10,7 @@ import type { ModeId } from './modes.js';
 import { AW, AH, CELL, GRID_NX, GRID_NY, MAX_INSTANCES } from './config.js';
 
 const canvas = document.getElementById('canvas') as HTMLCanvasElement;
-const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
-
-function resize() {
-  const w = Math.max(1, Math.floor(canvas.clientWidth * DPR));
-  const h = Math.max(1, Math.floor(canvas.clientHeight * DPR));
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-}
+const resize = fitCanvas(canvas, { maxDpr: 1.5 });
 resize();
 
 let gpu;
@@ -24,8 +20,7 @@ try {
   document.getElementById('nogpu')!.classList.add('show');
   throw err;
 }
-gpu.device.lost.then(info => console.error('[gw] device lost:', info.reason, info.message));
-gpu.device.addEventListener('uncapturederror', e => console.error('[gw] gpu error:', (e as GPUUncapturedErrorEvent).error.message));
+watchDevice(gpu, 'gw');
 
 const hud = new Hud();
 const game = new Game({
@@ -142,4 +137,5 @@ loop.tick.add((dt, elapsed) => {
 loop.start();
 
 // Debug handles for the console / headless checks.
-Object.assign(window, { __gw: game, __gwr: renderer });
+exposeDebug('__gw', game);
+exposeDebug('__gwr', renderer);

@@ -1,3 +1,4 @@
+import { loadString, saveString } from 'ygg-engine/settings';
 import { MODES, type ModeId } from './modes.js';
 import type { HudInfo } from './game.js';
 
@@ -30,7 +31,7 @@ export class Hud {
       this.els.modes.appendChild(b);
       this.buttons.push(b);
     }
-    try { this.selected = Math.max(0, MODES.findIndex(m => m.id === localStorage.getItem('ygg-gw-mode'))); } catch { /* ignore */ }
+    this.selected = Math.max(0, MODES.findIndex(m => m.id === loadString('ygg-gw-mode')));
     this.select(this.selected);
   }
 
@@ -38,7 +39,7 @@ export class Hud {
     this.selected = (i + MODES.length) % MODES.length;
     this.buttons.forEach((b, j) => b.classList.toggle('sel', j === this.selected));
     this.els.trackRow.classList.toggle('show', MODES[this.selected].id === 'waveform');
-    try { localStorage.setItem('ygg-gw-mode', MODES[this.selected].id); } catch { /* ignore */ }
+    saveString('ygg-gw-mode', MODES[this.selected].id);
   }
   move(dir: number) { this.select(this.selected + dir); }
   selectMode(id: ModeId) { this.select(MODES.findIndex(m => m.id === id)); }

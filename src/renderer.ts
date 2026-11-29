@@ -1,4 +1,7 @@
-import type { GPU } from 'ygg-engine';
+import {
+  BLEND_ADDITIVE, FULLSCREEN_VS, type GPU, HASH, LINEAR_CLAMP, TONEMAP, createTarget, fullscreenPass,
+} from 'ygg-engine/gpu';
+import { createBloom } from 'ygg-engine/post';
 import commonSrc from './shaders/common.wgsl?raw';
 import gridSrc from './shaders/grid.wgsl?raw';
 import entitySrc from './shaders/entities.wgsl?raw';
@@ -7,7 +10,6 @@ import postSrc from './shaders/post.wgsl?raw';
 export const INSTANCE_FLOATS = 12;
 const INSTANCE_BYTES = INSTANCE_FLOATS * 4;
 const HDR: GPUTextureFormat = 'rgba16float';
-const BLOOM_LEVELS = 6;
 
 export interface GridInfo { nx: number; ny: number; cell: number; aw: number; ah: number }
 
@@ -42,12 +44,7 @@ export function createGameRenderer(gpu: GPU, maxInstances: number, grid: GridInf
 
   const gridMod = device.createShaderModule({ label: 'grid', code: commonSrc + gridSrc });
   const entMod = device.createShaderModule({ label: 'entities', code: commonSrc + entitySrc });
-  const postMod = device.createShaderModule({ label: 'post', code: postSrc });
-
-  const additive: GPUBlendState = {
-    color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
-    alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
-  };
+  const postMod = device.createShaderModule({ label: 'post', code: FULLSCREEN_VS + TONEMAP + HASH + postSrc });
 
   const gridPipe = device.createRenderPipeline({
     label: 'grid', layout: 'auto',
@@ -68,26 +65,17 @@ export function createGameRenderer(gpu: GPU, maxInstances: number, grid: GridInf
         ],
       }],
     },
-    fragment: { module: entMod, entryPoint: 'fs', targets: [{ format: HDR, blend: additive }] },
+    fragment: { module: entMod, entryPoint: 'fs', targets: [{ format: HDR, blend: BLEND_ADDITIVE }] },
   });
 
-  const downPipe = device.createRenderPipeline({
-    label: 'bloom-down', layout: 'auto',
-    vertex: { module: postMod, entryPoint: 'vs' },
-    fragment: { module: postMod, entryPoint: 'fs_down', targets: [{ format: HDR }] },
-  });
-  const upPipe = device.createRenderPipeline({
-    label: 'bloom-up', layout: 'auto',
-    vertex: { module: postMod, entryPoint: 'vs' },
-    fragment: { module: postMod, entryPoint: 'fs_up', targets: [{ format: HDR, blend: additive }] },
-  });
+  const bloom = createBloom(device, { levels: 6, threshold: 0.6, ceiling: 30, falloff: 0.85, format: HDR });
   const compPipe = device.createRenderPipeline({
     label: 'composite', layout: 'auto',
     vertex: { module: postMod, entryPoint: 'vs' },
     fragment: { module: postMod, entryPoint: 'fs_comp', targets: [{ format }] },
   });
 
-  const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+  const sampler = device.createSampler(LINEAR_CLAMP);
 
   const gridBG = device.createBindGroup({
     layout: gridPipe.getBindGroupLayout(0),
@@ -103,86 +91,24 @@ export function createGameRenderer(gpu: GPU, maxInstances: number, grid: GridInf
   let w = 0, h = 0;
   let hdrTex: GPUTexture | null = null;
   let hdrView!: GPUTextureView;
-  let mips: { tex: GPUTexture; view: GPUTextureView; w: number; h: number }[] = [];
-  let downBGs: GPUBindGroup[] = [];
-  let upBGs: GPUBindGroup[] = [];
   let compBG!: GPUBindGroup;
-  let ppBufs: GPUBuffer[] = [];
-
-  function makeTex(tw: number, th: number) {
-    const tex = device.createTexture({
-      size: [tw, th], format: HDR,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
-    });
-    return { tex, view: tex.createView(), w: tw, h: th };
-  }
-
-  function ppBuffer(texelX: number, texelY: number, mode: number, strength: number) {
-    const b = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(b, 0, new Float32Array([texelX, texelY, mode, strength]));
-    ppBufs.push(b);
-    return b;
-  }
 
   function resize() {
     if (canvas.width === w && canvas.height === h && hdrTex) return;
     w = canvas.width; h = canvas.height;
     hdrTex?.destroy();
-    for (const m of mips) m.tex.destroy();
-    for (const b of ppBufs) b.destroy();
-    ppBufs = [];
-
-    const hdr = makeTex(w, h);
-    hdrTex = hdr.tex; hdrView = hdr.view;
-    mips = [];
-    let mw = w, mh = h;
-    for (let i = 0; i < BLOOM_LEVELS; i++) {
-      mw = Math.max(1, mw >> 1); mh = Math.max(1, mh >> 1);
-      mips.push(makeTex(mw, mh));
-      if (mw <= 4 || mh <= 4) break;
-    }
-
-    downBGs = mips.map((_, i) => {
-      const srcW = i === 0 ? w : mips[i - 1].w;
-      const srcH = i === 0 ? h : mips[i - 1].h;
-      const srcView = i === 0 ? hdrView : mips[i - 1].view;
-      return device.createBindGroup({
-        layout: downPipe.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: sampler },
-          { binding: 1, resource: srcView },
-          { binding: 2, resource: { buffer: ppBuffer(1 / srcW, 1 / srcH, i === 0 ? 1 : 0, 1) } },
-        ],
-      });
-    });
-    // upBGs[i] reads mips[i] and adds into mips[i-1].
-    upBGs = mips.map((m, i) => device.createBindGroup({
-      layout: upPipe.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: sampler },
-        { binding: 1, resource: m.view },
-        { binding: 2, resource: { buffer: ppBuffer(1 / m.w, 1 / m.h, 0, i === 0 ? 1 : 0.85) } },
-      ],
-    }));
+    hdrTex = createTarget(device, w, h, HDR, 'hdr');
+    hdrView = hdrTex.createView();
+    bloom.resize(hdrView, w, h);
     compBG = device.createBindGroup({
       layout: compPipe.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: sampler },
         { binding: 1, resource: hdrView },
-        { binding: 3, resource: mips[0].view },
+        { binding: 3, resource: bloom.output },
         { binding: 4, resource: { buffer: compBuf } },
       ],
     });
-  }
-
-  function fullscreen(enc: GPUCommandEncoder, view: GPUTextureView, pipe: GPURenderPipeline, bg: GPUBindGroup, load: GPULoadOp) {
-    const pass = enc.beginRenderPass({
-      colorAttachments: [{ view, loadOp: load, storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-    });
-    pass.setPipeline(pipe);
-    pass.setBindGroup(0, bg);
-    pass.draw(3);
-    pass.end();
   }
 
   return {
@@ -218,15 +144,15 @@ export function createGameRenderer(gpu: GPU, maxInstances: number, grid: GridInf
       }
       scene.end();
 
-      for (let i = 0; i < mips.length; i++) fullscreen(enc, mips[i].view, downPipe, downBGs[i], 'clear');
-      for (let i = mips.length - 1; i >= 1; i--) fullscreen(enc, mips[i - 1].view, upPipe, upBGs[i], 'load');
-      fullscreen(enc, context.getCurrentTexture().createView(), compPipe, compBG, 'clear');
+      bloom.encode(enc);
+      fullscreenPass(enc, context.getCurrentTexture().createView(), compPipe, compBG, 'clear');
 
       device.queue.submit([enc.finish()]);
     },
 
     async debugReadRow(y, which = -1) {
-      const src = which < 0 ? { tex: hdrTex!, w, h } : mips[which];
+      const l = bloom.levels[which];
+      const src = which < 0 ? { tex: hdrTex!, w, h } : { tex: l.texture, w: l.width, h: l.height };
       const bpr = Math.ceil((src.w * 8) / 256) * 256;
       const buf = device.createBuffer({ size: bpr, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       const enc = device.createCommandEncoder();

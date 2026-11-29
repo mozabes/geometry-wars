@@ -1,68 +1,23 @@
-// Tiny synthesized SFX bank. No assets; everything is oscillators and a noise buffer.
+// Tiny synthesized SFX bank. No assets; everything is oscillators and a noise
+// buffer, on ygg-engine/audio's synth.
+import { createSynth } from 'ygg-engine/audio';
+
 export class Sfx {
-  private ctx: AudioContext | null = null;
-  private master!: GainNode;
-  private noise!: AudioBuffer;
-  private last = new Map<string, number>();
-  muted = false;
+  private synth = createSynth({ buses: { sfx: 0.5 } });
 
-  get context(): AudioContext | null { return this.ctx; }
-  suspend() { void this.ctx?.suspend(); }
-  resume() { void this.ctx?.resume(); }
+  get muted() { return this.synth.muted; }
+  set muted(v: boolean) { this.synth.muted = v; }
+  get context(): AudioContext | null { return this.synth.context; }
+  suspend() { this.synth.suspend(); }
+  resume() { this.synth.resume(); }
+  unlock() { this.synth.unlock(); }
 
-  unlock() {
-    if (this.ctx) { void this.ctx.resume(); return; }
-    try {
-      this.ctx = new AudioContext();
-      this.master = this.ctx.createGain();
-      this.master.gain.value = 0.5;
-      const comp = this.ctx.createDynamicsCompressor();
-      this.master.connect(comp).connect(this.ctx.destination);
-      const len = this.ctx.sampleRate;
-      this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-      const d = this.noise.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    } catch { this.ctx = null; }
-  }
-
-  private gate(name: string, minGap: number): AudioContext | null {
-    const ctx = this.ctx;
-    if (!ctx || this.muted) return null;
-    const t = ctx.currentTime;
-    if (t - (this.last.get(name) ?? -1) < minGap) return null;
-    this.last.set(name, t);
-    return ctx;
-  }
-
+  private gate(name: string, minGap: number) { return this.synth.gate(name, minGap); }
   private tone(type: OscillatorType, f0: number, f1: number, dur: number, gain: number) {
-    const ctx = this.ctx!;
-    const t = ctx.currentTime;
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(f0, t);
-    o.frequency.exponentialRampToValueAtTime(Math.max(f1, 1), t + dur);
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.master);
-    o.start(t); o.stop(t + dur + 0.02);
+    this.synth.tone('sfx', type, f0, f1, dur, gain);
   }
-
   private hiss(f0: number, f1: number, dur: number, gain: number) {
-    const ctx = this.ctx!;
-    const t = ctx.currentTime;
-    const s = ctx.createBufferSource();
-    s.buffer = this.noise;
-    s.playbackRate.value = 0.6 + Math.random() * 0.8;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(f0, t);
-    lp.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(lp).connect(g).connect(this.master);
-    s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.02);
+    this.synth.noise('sfx', { f0, f1, dur, gain, rate: 0.6 + Math.random() * 0.8 });
   }
 
   shoot() { if (this.gate('shoot', 0.07)) this.tone('square', 1100 + Math.random() * 200, 380, 0.06, 0.025); }
