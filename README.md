@@ -3,7 +3,7 @@
 Twin-stick neon arena shooter on [ygg-engine](../../ygg-engine). Every visual is a 2D SDF:
 a spring-mass warped grid, instanced SDF entities, HDR bloom. Chrome/Edge only (WebGPU).
 
-Lives at `~/Yggdrasil/Projects/ygg-games/geometry-wars`, its own local git repo (no remote).
+Lives at `~/Yggdrasil/Projects/ygg-games/geometry-wars`, private repo [mozabes/geometry-wars](https://github.com/mozabes/geometry-wars).
 
 ```bash
 npm install
